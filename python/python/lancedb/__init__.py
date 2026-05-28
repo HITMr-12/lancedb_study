@@ -76,6 +76,11 @@ def connect(
     namespace_client_impl: Optional[str] = None,
     namespace_client_properties: Optional[Dict[str, str]] = None,
     namespace_client_pushdown_operations: Optional[List[str]] = None,
+    range_cache_l1_max_bytes: Optional[int] = None,
+    range_cache_l2_max_bytes: Optional[int] = None,
+    range_cache_l2_dir: Optional[str] = None,
+    range_cache_l2_min_entry_bytes: Optional[int] = None,
+    range_cache_l2_promotion_delay_secs: Optional[float] = None,
     **kwargs: Any,
 ) -> DBConnection:
     """Connect to a LanceDB database.
@@ -136,6 +141,18 @@ def connect(
         Only used when ``namespace_client_properties`` is provided. Forwards to
         :func:`connect_namespace` to control which operations are executed on the
         namespace service (e.g., ``["QueryTable", "CreateTable"]``).
+    range_cache_l1_max_bytes: int, optional
+        L1 in-memory cache max size in bytes (default: 512 MiB).
+        Set to 0 to disable caching entirely.
+    range_cache_l2_max_bytes: int, optional
+        L2 disk cache max size in bytes (default: 4 GiB).
+        Set to 0 to disable L2.
+    range_cache_l2_dir: str, optional
+        Custom L2 cache directory. None uses system cache directory.
+    range_cache_l2_min_entry_bytes: int, optional
+        Minimum entry size in bytes to qualify for L2 promotion (default: 4096).
+    range_cache_l2_promotion_delay_secs: float, optional
+        L2 promotion delay in seconds (default: 3.0).
 
     Examples
     --------
@@ -235,6 +252,11 @@ def connect(
         session=session,
         manifest_enabled=manifest_enabled,
         namespace_client_properties=namespace_client_properties,
+        range_cache_l1_max_bytes=range_cache_l1_max_bytes,
+        range_cache_l2_max_bytes=range_cache_l2_max_bytes,
+        range_cache_l2_dir=range_cache_l2_dir,
+        range_cache_l2_min_entry_bytes=range_cache_l2_min_entry_bytes,
+        range_cache_l2_promotion_delay_secs=range_cache_l2_promotion_delay_secs,
     )
 
 

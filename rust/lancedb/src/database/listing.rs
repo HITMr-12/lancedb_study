@@ -23,6 +23,7 @@ use crate::database::ReadConsistency;
 use crate::database::namespace::LanceNamespaceDatabase;
 use crate::error::{CreateDirSnafu, Error, Result};
 use crate::io::object_store::MirroringObjectStoreWrapper;
+use crate::io::range_cache::RangeCacheWrapper;
 use crate::table::NativeTable;
 use crate::utils::validate_table_name;
 
@@ -242,6 +243,9 @@ pub struct ListingDatabase {
 
     // the object store wrapper to use on write path
     pub(crate) store_wrapper: Option<Arc<dyn WrappingObjectStore>>,
+
+    // retained concrete reference for cache stats access
+    range_cache_wrapper: Option<Arc<RangeCacheWrapper>>,
 
     read_consistency_interval: Option<std::time::Duration>,
 
@@ -559,13 +563,34 @@ impl ListingDatabase {
                     })?;
                 }
 
-                let write_store_wrapper = match mirrored_store {
-                    Some(path) => {
-                        let mirrored_store = Arc::new(LocalFileSystem::new_with_prefix(path)?);
-                        let wrapper = MirroringObjectStoreWrapper::new(mirrored_store);
-                        Some(Arc::new(wrapper) as Arc<dyn WrappingObjectStore>)
+                let write_store_wrapper;
+                let range_cache_wrapper;
+                if let Some(ref range_cache_config) = request.range_cache_config
+                {
+                    if mirrored_store.is_some() {
+                        log::warn!(
+                            "Both range_cache_config and mirroredStore are set; \
+                             range cache takes precedence. Mirroring will not be active."
+                        );
                     }
-                    None => None,
+                    let wrapper = Arc::new(RangeCacheWrapper::new(range_cache_config.clone()));
+                    write_store_wrapper =
+                        Some(wrapper.clone() as Arc<dyn WrappingObjectStore>);
+                    range_cache_wrapper = Some(wrapper);
+                } else {
+                    match mirrored_store {
+                        Some(path) => {
+                            let mirrored_store =
+                                Arc::new(LocalFileSystem::new_with_prefix(path)?);
+                            let wrapper = MirroringObjectStoreWrapper::new(mirrored_store);
+                            write_store_wrapper =
+                                Some(Arc::new(wrapper) as Arc<dyn WrappingObjectStore>);
+                        }
+                        None => {
+                            write_store_wrapper = None;
+                        }
+                    }
+                    range_cache_wrapper = None;
                 };
 
                 let namespace_database = Self::connect_namespace_database(
@@ -583,6 +608,7 @@ impl ListingDatabase {
                     base_path,
                     object_store,
                     store_wrapper: write_store_wrapper,
+                    range_cache_wrapper,
                     read_consistency_interval: request.read_consistency_interval,
                     storage_options: options.storage_options,
                     storage_options_provider: None,
@@ -637,6 +663,7 @@ impl ListingDatabase {
             base_path,
             object_store,
             store_wrapper: None,
+            range_cache_wrapper: None,
             read_consistency_interval,
             storage_options: HashMap::new(),
             storage_options_provider: None,
@@ -1261,6 +1288,14 @@ impl Database for ListingDatabase {
         self
     }
 
+    fn cache_stats(
+        &self,
+    ) -> Option<crate::io::range_cache::CacheStats> {
+        self.range_cache_wrapper
+            .as_ref()
+            .and_then(|w| w.stats())
+    }
+
     async fn namespace_client(&self) -> Result<Arc<dyn lance_namespace::LanceNamespace>> {
         self.namespace_database.namespace_client().await
     }
@@ -1296,6 +1331,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
 
         let db = ListingDatabase::connect_with_options(&request)
@@ -1431,6 +1467,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
 
         let db = ListingDatabase::connect_with_options(&request)
@@ -1967,6 +2004,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
 
         let db = ListingDatabase::connect_with_options(&request)
@@ -2074,6 +2112,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
 
         let db = ListingDatabase::connect_with_options(&request)
@@ -2147,6 +2186,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
 
         let result = ListingDatabase::connect_with_options(&request).await;
@@ -2309,6 +2349,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
         let db = ListingDatabase::connect_with_options(&request)
             .await
@@ -2338,6 +2379,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
         let db_with_query = ListingDatabase::connect_with_options(&request_with_query)
             .await
@@ -2472,6 +2514,7 @@ mod tests {
             manifest_enabled: false,
             read_consistency_interval: None,
             session: None,
+            range_cache_config: None,
         };
 
         let db = ListingDatabase::connect_with_options(&request)

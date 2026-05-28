@@ -38,6 +38,8 @@ pub use lance_encoding::version::LanceFileVersion;
 use lance_io::object_store::StorageOptions;
 use lance_io::object_store::{StorageOptionsAccessor, StorageOptionsProvider};
 
+use crate::io::range_cache::RangeCacheConfig;
+
 mod create_table;
 
 fn merge_storage_options(
@@ -616,6 +618,13 @@ pub struct ConnectRequest {
     /// If provided, this session will be used instead of creating a default one.
     /// This allows for custom configuration of object store registries, caching, etc.
     pub session: Option<Arc<lance::session::Session>>,
+
+    /// Optional range cache configuration for S3/local object store reads.
+    ///
+    /// When set, all range reads (`get_range`, `get_ranges`) from the
+    /// object store will be cached using a two-tier (L1 memory + L2 disk) cache.
+    /// This is primarily useful for reducing S3 latency on repeated page reads.
+    pub range_cache_config: Option<RangeCacheConfig>,
 }
 
 #[derive(Debug)]
@@ -641,6 +650,7 @@ impl ConnectBuilder {
                 namespace_client_properties: HashMap::new(),
                 manifest_enabled: false,
                 session: None,
+                range_cache_config: None,
             },
             embedding_registry: None,
         }
@@ -848,6 +858,40 @@ impl ConnectBuilder {
     /// * `session` - A custom session to use for this connection
     pub fn session(mut self, session: Arc<lance::session::Session>) -> Self {
         self.request.session = Some(session);
+        self
+    }
+
+    /// Enable the two-tier range cache for object store reads.
+    ///
+    /// When set, all range reads (`get_range`, `get_ranges`) from the
+    /// object store will be intercepted by a two-tier cache:
+    ///   - L1: In-memory LRU cache (default 512 MiB)
+    ///   - L2: Disk-based cache (default 4 GiB)
+    ///
+    /// This is primarily useful for reducing S3 latency on repeated data-page
+    /// reads during vector search.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Configuration for the range cache
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// use lancedb::io::range_cache::RangeCacheConfig;
+    /// use lancedb::connect;
+    ///
+    /// let db = connect("s3://bucket/db")
+    ///     .range_cache_config(RangeCacheConfig {
+    ///         l1_max_bytes: 512 * 1024 * 1024,
+    ///         l2_max_bytes: 4 * 1024 * 1024 * 1024,
+    ///         ..Default::default()
+    ///     })
+    ///     .execute()
+    ///     .await?;
+    /// ```
+    pub fn range_cache_config(mut self, config: RangeCacheConfig) -> Self {
+        self.request.range_cache_config = Some(config);
         self
     }
 

@@ -260,6 +260,12 @@ pub trait Database:
     async fn drop_all_tables(&self, namespace_path: &[String]) -> Result<()>;
     fn as_any(&self) -> &dyn std::any::Any;
 
+    /// Get range cache statistics, if a range cache is configured.
+    /// Returns `None` when no range cache is active.
+    fn cache_stats(&self) -> Option<crate::io::range_cache::CacheStats> {
+        None
+    }
+
     /// Get the equivalent namespace client of this database
     /// For LanceNamespaceDatabase, it is the underlying LanceNamespace.
     /// For ListingDatabase, it is the equivalent DirectoryNamespace.

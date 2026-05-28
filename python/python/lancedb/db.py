@@ -602,6 +602,11 @@ class LanceDBConnection(DBConnection):
         session: Optional[Session] = None,
         manifest_enabled: bool = False,
         namespace_client_properties: Optional[Dict[str, str]] = None,
+        range_cache_l1_max_bytes: Optional[int] = None,
+        range_cache_l2_max_bytes: Optional[int] = None,
+        range_cache_l2_dir: Optional[str] = None,
+        range_cache_l2_min_entry_bytes: Optional[int] = None,
+        range_cache_l2_promotion_delay_secs: Optional[float] = None,
         _inner: Optional[LanceDbConnection] = None,
     ):
         self.storage_options = storage_options
@@ -641,15 +646,20 @@ class LanceDBConnection(DBConnection):
         async def do_connect():
             return await lancedb_connect(
                 sanitize_uri(uri),
-                None,
-                None,
-                None,
-                read_consistency_interval_secs,
-                None,
-                storage_options,
-                session,
-                manifest_enabled,
-                namespace_client_properties,
+                None,  # api_key
+                None,  # region
+                None,  # host_override
+                read_consistency_interval_secs,  # read_consistency_interval
+                None,  # client_config
+                storage_options,  # storage_options
+                session,  # session
+                manifest_enabled,  # manifest_enabled
+                namespace_client_properties,  # namespace_client_properties
+                range_cache_l1_max_bytes=range_cache_l1_max_bytes,
+                range_cache_l2_max_bytes=range_cache_l2_max_bytes,
+                range_cache_l2_dir=range_cache_l2_dir,
+                range_cache_l2_min_entry_bytes=range_cache_l2_min_entry_bytes,
+                range_cache_l2_promotion_delay_secs=range_cache_l2_promotion_delay_secs,
             )
 
         # TODO: It would be nice if we didn't store self.storage_options but it is
@@ -671,6 +681,10 @@ class LanceDBConnection(DBConnection):
     @property
     def uri(self) -> str:
         return self._conn.uri
+
+    def cache_stats(self) -> Optional[dict]:
+        """Get range cache statistics, or None if no range cache configured."""
+        return self._conn.cache_stats()
 
     @classmethod
     def from_inner(cls, inner: LanceDbConnection):
@@ -1214,6 +1228,20 @@ class AsyncConnection(object):
     @property
     def uri(self) -> str:
         return self._inner.uri
+
+    def cache_stats(self) -> Optional[dict]:
+        """Get range cache statistics.
+
+        Returns a dict with hit/miss/bypass counts and cache sizes,
+        or None if no range cache is configured on this connection.
+
+        Keys: hit_rate, l1_hits, l1_misses, l2_hits, l2_misses,
+              bypass_count, remote_requests, cache_served_bytes,
+              remote_bytes, singleflight_merged, l1_entry_count,
+              l1_size_bytes, l2_size_bytes, l2_evictions_capacity,
+              l2_evictions_corrupt
+        """
+        return self._inner.cache_stats()
 
     async def get_read_consistency_interval(self) -> Optional[timedelta]:
         interval_secs = await self._inner.get_read_consistency_interval()

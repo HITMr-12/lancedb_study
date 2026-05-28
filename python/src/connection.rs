@@ -104,6 +104,37 @@ impl Connection {
         self.get_inner().map(|inner| inner.uri().to_string())
     }
 
+    /// Get range cache statistics, or None if no range cache is configured.
+    pub fn cache_stats(&self) -> PyResult<Option<Py<PyDict>>> {
+        let inner = self.get_inner()?;
+        let db = inner.database();
+        match db.cache_stats() {
+            Some(stats) => {
+                Python::attach(|py| -> PyResult<Py<PyDict>> {
+                    let dict = PyDict::new(py);
+                    dict.set_item("hit_rate", stats.hit_rate)?;
+                    dict.set_item("l1_hits", stats.l1_hits)?;
+                    dict.set_item("l1_misses", stats.l1_misses)?;
+                    dict.set_item("l2_hits", stats.l2_hits)?;
+                    dict.set_item("l2_misses", stats.l2_misses)?;
+                    dict.set_item("bypass_count", stats.bypass_count)?;
+                    dict.set_item("remote_requests", stats.remote_requests)?;
+                    dict.set_item("cache_served_bytes", stats.cache_served_bytes)?;
+                    dict.set_item("remote_bytes", stats.remote_bytes)?;
+                    dict.set_item("singleflight_merged", stats.singleflight_merged)?;
+                    dict.set_item("l1_entry_count", stats.l1_entry_count)?;
+                    dict.set_item("l1_size_bytes", stats.l1_size_bytes)?;
+                    dict.set_item("l2_size_bytes", stats.l2_size_bytes)?;
+                    dict.set_item("l2_evictions_capacity", stats.l2_evictions_capacity)?;
+                    dict.set_item("l2_evictions_corrupt", stats.l2_evictions_corrupt)?;
+                    Ok(dict.unbind())
+                })
+                .map(Some)
+            }
+            None => Ok(None),
+        }
+    }
+
     #[pyo3(signature = ())]
     pub fn get_read_consistency_interval(self_: PyRef<'_, Self>) -> PyResult<Bound<'_, PyAny>> {
         let inner = self_.get_inner()?.clone();
@@ -539,7 +570,7 @@ impl Connection {
 }
 
 #[pyfunction]
-#[pyo3(signature = (uri, api_key=None, region=None, host_override=None, read_consistency_interval=None, client_config=None, storage_options=None, session=None, manifest_enabled=false, namespace_client_properties=None))]
+#[pyo3(signature = (uri, api_key=None, region=None, host_override=None, read_consistency_interval=None, client_config=None, storage_options=None, session=None, manifest_enabled=false, namespace_client_properties=None, range_cache_l1_max_bytes=None, range_cache_l2_max_bytes=None, range_cache_l2_dir=None, range_cache_l2_min_entry_bytes=None, range_cache_l2_promotion_delay_secs=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn connect(
     py: Python<'_>,
@@ -553,6 +584,11 @@ pub fn connect(
     session: Option<crate::session::Session>,
     manifest_enabled: bool,
     namespace_client_properties: Option<HashMap<String, String>>,
+    range_cache_l1_max_bytes: Option<u64>,
+    range_cache_l2_max_bytes: Option<u64>,
+    range_cache_l2_dir: Option<String>,
+    range_cache_l2_min_entry_bytes: Option<u64>,
+    range_cache_l2_promotion_delay_secs: Option<f64>,
 ) -> PyResult<Bound<'_, PyAny>> {
     future_into_py(py, async move {
         let mut builder = lancedb::connect(&uri);
@@ -584,6 +620,23 @@ pub fn connect(
         }
         if let Some(session) = session {
             builder = builder.session(session.inner.clone());
+        }
+        if let Some(l1_max_bytes) = range_cache_l1_max_bytes {
+            let mut config = lancedb::io::range_cache::RangeCacheConfig::default();
+            config.l1_max_bytes = l1_max_bytes as usize;
+            if let Some(v) = range_cache_l2_max_bytes {
+                config.l2_max_bytes = v as usize;
+            }
+            if let Some(ref v) = range_cache_l2_dir {
+                config.l2_dir = Some(std::path::PathBuf::from(v));
+            }
+            if let Some(v) = range_cache_l2_min_entry_bytes {
+                config.l2_min_entry_bytes = v as usize;
+            }
+            if let Some(v) = range_cache_l2_promotion_delay_secs {
+                config.l2_promotion_delay = std::time::Duration::from_secs_f64(v);
+            }
+            builder = builder.range_cache_config(config);
         }
         Ok(Connection::new(builder.execute().await.infer_error()?))
     })
