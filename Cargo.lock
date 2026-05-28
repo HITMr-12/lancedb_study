@@ -4618,6 +4618,7 @@ dependencies = [
  "datafusion-sql",
  "futures",
  "half",
+ "hex",
  "hf-hub",
  "http 1.4.0",
  "http-body 1.0.1",
@@ -4652,6 +4653,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "sha2",
  "snafu 0.8.9",
  "tempfile",
  "test-log",
@@ -4660,6 +4662,7 @@ dependencies = [
  "url",
  "uuid",
  "walkdir",
+ "xxhash-rust",
 ]
 
 [[package]]
