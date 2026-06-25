@@ -33,7 +33,7 @@ log.workspace = true
 
 # Pin to resolve build failures; update periodically for security patches.
 aws-lc-sys = "=0.40.0"
-aws-lc-rs = "=1.16.3"
+aws-lc-rs = "=1.17.0"
 
 [build-dependencies]
 napi-build = "2.3.1"
